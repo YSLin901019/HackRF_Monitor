@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HackRF Monitor</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/vendor/chart.umd.min.js"></script>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand">HackRF <span>Monitor</span></div>
+    <span class="pill" id="devPill"><span class="dot"></span><span class="t">偵測中…</span></span>
+    <span class="pill" id="jobPill"><span class="dot"></span><span class="t">閒置</span></span>
+    <button class="btn sm danger" id="stopBtn" style="display:none">■ 停止任務</button>
+    <span class="pill" id="cpuJobPill" style="display:none"><span class="dot"></span><span class="t"></span></span>
+    <button class="btn sm danger" id="stopCpuBtn" style="display:none">■ 停止運算</button>
+    <div class="grow"></div>
+    <div class="sysbox"><span>CPU <b id="sysCpu">-</b></span><span>溫度 <b id="sysTemp">-</b></span><span>記憶體 <b id="sysMem">-</b></span><span>負載 <b id="sysLoad">-</b></span></div>
+    <span class="pill" id="wsPill"><span class="dot"></span><span class="t">WS</span></span>
+  </header>
+  <nav id="nav">
+    <button data-page="dash" class="active"><span class="ico">◉</span>總覽</button>
+    <button data-page="sweep"><span class="ico">≋</span>即時 Sweep</button>
+    <button data-page="iq"><span class="ico">∿</span>IQ 擷取</button>
+    <button data-page="fftw"><span class="ico">ƒ</span>FFTW / Wisdom</button>
+    <button data-page="tests"><span class="ico">⏱</span>效能測試</button>
+    <button data-page="chain"><span class="ico">⛓</span>任務串</button>
+    <button data-page="history"><span class="ico">☰</span>歷史紀錄</button>
+  </nav>
+  <main>
+    <!-- ======================= 總覽 ======================= -->
+    <section class="page active" id="page-dash">
+      <div class="row mb"><h2 style="margin:0">總覽</h2><div class="sp"></div>
+        <button class="btn sm" id="refreshInfo">↻ 重新查詢裝置</button></div>
+      <div id="busyBanner"></div>
+      <div class="grid g3">
+        <div class="panel"><h3>裝置資訊</h3><dl class="kv" id="devInfo"></dl></div>
+        <div class="panel"><h3>軟體 / 韌體版本</h3><dl class="kv" id="verInfo"></dl></div>
+        <div class="panel"><h3>主機</h3><dl class="kv" id="hostInfo"></dl></div>
+      </div>
+      <div class="panel mt">
+        <h3>運作速度 <span class="sp"></span><span class="hint" id="speedSrc">尚無資料</span></h3>
+        <div class="tiles" id="speedTiles"></div>
+        <div class="grid g2 mt">
+          <div class="chartbox sm"><canvas id="chRate"></canvas></div>
+          <div class="chartbox sm"><canvas id="chUsb"></canvas></div>
+        </div>
+      </div>
+      <div class="grid g2 mt">
+        <div class="panel"><h3>系統負載</h3><div class="chartbox sm"><canvas id="chSys"></canvas></div></div>
+        <div class="panel"><h3>最近任務</h3><div class="tblwrap" style="max-height:200px"><table id="jobHist"></table></div></div>
+      </div>
+      <details class="mt"><summary>hackrf_info 原始輸出</summary><pre class="raw" id="rawInfo"></pre></details>
+    </section>
+
+    <!-- ======================= 即時 Sweep ======================= -->
+    <section class="page" id="page-sweep">
+      <h2>即時 Sweep</h2>
+      <div class="grid side">
+        <div class="panel">
+          <h3>Sweep 設定</h3>
+          <div id="liveForm"></div>
+          <div class="row mt">
+            <button class="btn primary" id="liveStart">▶ 開始 Sweep</button>
+            <button class="btn danger" id="liveStop">■ 停止</button>
+          </div>
+          <div class="hint mt">Sweep 次數與時間皆為 0 時會持續執行直到按下停止。</div>
+        </div>
+        <div>
+          <div class="tiles mb" id="liveTiles"></div>
+          <div class="panel tight">
+            <div class="row mb">
+              <label class="chk"><input type="checkbox" id="spShowCur" checked>即時</label>
+              <label class="chk"><input type="checkbox" id="spShowMax" checked>Max hold</label>
+              <label class="chk"><input type="checkbox" id="spShowAvg">平均</label>
+              <label class="chk"><input type="checkbox" id="spAuto" checked>自動 dB 範圍</label>
+              <span class="field" style="width:80px"><input type="number" id="spMin" value="-100" step="5" title="dB min"></span>
+              <span class="field" style="width:80px"><input type="number" id="spMax" value="-20" step="5" title="dB max"></span>
+              <div class="sp"></div>
+              <button class="btn sm" id="spReset">清除</button>
+              <button class="btn sm" id="spPause">暫停畫面</button>
+            </div>
+            <div class="specwrap">
+              <canvas id="specCanvas"></canvas>
+              <canvas id="wfCanvas"></canvas>
+              <div class="specinfo" id="specInfo"></div>
+            </div>
+            <div class="row mt"><span class="hint">峰值：</span><span class="mono hint" id="peakList">-</span></div>
+          </div>
+          <div class="panel mt"><h3>本次執行摘要</h3><div id="liveSummary" class="empty">尚未執行</div></div>
+          <div class="panel mt"><h3>已儲存的 Sweep 檔案 (hackrf_sweep -B 格式) <span class="sp"></span><button class="btn sm" id="sweepFilesRefresh">↻</button></h3>
+            <div class="tblwrap" style="max-height:220px"><table id="sweepFiles"></table></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================= IQ ======================= -->
+    <section class="page" id="page-iq">
+      <h2>IQ 擷取</h2>
+      <div class="grid side">
+        <div class="panel">
+          <h3>擷取設定</h3>
+          <div class="form" id="iqForm"></div>
+          <div class="row mt"><button class="btn primary" id="iqStart">▶ 開始擷取</button><button class="btn danger" id="iqStop">■ 停止</button></div>
+          <div class="progress mt"><div id="iqProg"></div></div>
+          <div class="hint mt" id="iqLive"></div>
+        </div>
+        <div>
+          <div class="tiles mb" id="iqTiles"></div>
+          <div class="panel"><h3>功率頻譜密度 (PSD) <span class="sp"></span><span class="hint" id="iqTitle"></span></h3><div class="chartbox"><canvas id="chIqPsd"></canvas></div></div>
+          <div class="grid g2 mt">
+            <div class="panel"><h3>時域 I / Q (前 2000 點)</h3><div class="chartbox"><canvas id="chIqTime"></canvas></div></div>
+            <div class="panel"><h3>星座圖</h3><div class="chartbox"><canvas id="chIqConst"></canvas></div></div>
+          </div>
+          <div class="panel mt"><h3>每秒傳輸率</h3><div class="chartbox sm"><canvas id="chIqRate"></canvas></div></div>
+          <div class="panel mt"><h3>擷取紀錄 <span class="sp"></span><button class="btn sm" id="iqRefresh">↻</button></h3>
+            <div class="tblwrap" style="max-height:260px"><table id="iqList"></table></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================= FFTW ======================= -->
+    <section class="page" id="page-fftw">
+      <h2>FFTW / Wisdom</h2>
+      <div class="grid g2">
+        <div class="panel">
+          <h3>建立 Wisdom</h3>
+          <div class="form">
+            <label class="field"><span>建立等級 (plan rigor)</span>
+              <select id="wzLevel"><option value="estimate">estimate (最快，不量測)</option><option value="measure" selected>measure (預設)</option>
+              <option value="patient">patient (較久)</option><option value="exhaustive">exhaustive (非常久)</option></select></label>
+            <label class="field"><span>檔名</span><input type="text" id="wzName" placeholder="自動命名"></label>
+            <div class="field full"><span>RBW (Hz) — 依 RBW 換算 FFT 大小</span><div class="chips" id="wzRbwChips"></div></div>
+            <label class="field full"><span>自訂 RBW (逗號分隔)</span><input type="text" id="wzRbwCustom" placeholder="例如 50000, 25000"></label>
+            <label class="field"><span>合併既有 wisdom (選填)</span><select id="wzBase"></select></label>
+            <label class="field"><span>每個 plan 時間上限 (秒，選填)</span><input type="number" id="wzTl" min="0" step="1" placeholder="不限"></label>
+            <div class="full calc" id="wzCalc"></div>
+            <div class="full hint warn" id="wzWarn"></div>
+          </div>
+          <div class="row mt"><button class="btn primary" id="wzBuild">⚙ 建立 Wisdom</button><button class="btn danger" id="wzStop">■ 停止</button></div>
+          <div class="progress mt"><div id="wzProg"></div></div>
+          <div class="tblwrap mt" style="max-height:220px"><table id="wzPlans"></table></div>
+        </div>
+        <div class="panel">
+          <h3>Wisdom 檔案 <span class="sp"></span>
+            <label class="btn sm">⇪ 匯入<input type="file" id="wzUpload" accept=".wis,.dat,.txt,*/*" hidden></label>
+            <button class="btn sm" id="wzRefresh">↻</button></h3>
+          <div class="tblwrap"><table id="wzList"></table></div>
+          <details class="mt" id="wzViewBox"><summary>檔案內容</summary><pre class="raw" id="wzView"></pre></details>
+          <div class="hint mt">匯出的 wisdom 檔可直接用於 <span class="mono">hackrf_sweep -W 檔案 -P 等級</span>。用較高等級建立的 wisdom 也適用於較低等級的 plan 要求。</div>
+        </div>
+      </div>
+      <div class="panel mt">
+        <h3>FFT 運算基準測試 (純 CPU，不需裝置)</h3>
+        <div class="grid g2">
+          <div>
+            <div class="field"><span>比較項目</span><div class="chips" id="bnVariants"></div></div>
+            <div class="form mt">
+              <label class="field"><span>Wisdom 檔 (給「fftw + wisdom」項目)</span><select id="bnWisdom"></select></label>
+              <label class="field"><span>每點迭代次數</span><input type="number" id="bnIters" value="2000" min="20"></label>
+              <div class="field full"><span>RBW (Hz)</span><div class="chips" id="bnRbwChips"></div></div>
+            </div>
+            <div class="hint warn mt">注意：fftw/measure 以上等級若無 wisdom，大尺寸 (N≥2004) 的 plan 建立在 Pi 上可能需要數十秒。</div>
+            <div class="row mt"><button class="btn primary" id="bnRun">▶ 執行基準測試</button></div>
+          </div>
+          <div>
+            <div class="row"><span class="hint">指標：</span><select id="bnMetric" style="width:auto"><option value="avg_us">每次 FFT 平均時間 (µs)</option><option value="best_us">最佳時間 (µs)</option><option value="plan_ms">plan 建立時間 (ms)</option></select></div>
+            <div class="chartbox mt"><canvas id="chBench"></canvas></div>
+          </div>
+        </div>
+        <div class="tblwrap mt" style="max-height:260px"><table id="bnTable"></table></div>
+      </div>
+    </section>
+
+    <!-- ======================= 效能測試 ======================= -->
+    <section class="page" id="page-tests">
+      <h2>效能測試</h2>
+      <div class="tabs" id="testTabs">
+        <button data-t="rbw_nofftw" class="active">① RBW 速度 (無 FFTW)</button>
+        <button data-t="rbw_fftw">② RBW 速度 (FFTW)</button>
+        <button data-t="bandwidth">③ 頻寬速度 (固定 RBW)</button>
+      </div>
+      <div class="grid side">
+        <div class="panel">
+          <div id="testDesc" class="hint mb"></div>
+          <div id="testForm"></div>
+          <div class="row mt"><button class="btn primary" id="testRun">▶ 執行測試</button><button class="btn danger" id="testStop">■ 停止</button></div>
+          <div class="progress mt"><div id="testProg"></div></div>
+          <div class="hint mt" id="testProgText"></div>
+        </div>
+        <div>
+          <div class="panel">
+            <h3><span id="testResTitle">測試結果</span><span class="sp"></span>
+              <select id="testMetric" style="width:auto"></select>
+              <select id="testXScale" style="width:auto"><option value="log">X 對數</option><option value="linear">X 線性</option></select>
+              <a class="btn sm" id="testCsv" style="display:none">CSV</a></h3>
+            <div class="chartbox lg"><canvas id="chTest"></canvas></div>
+          </div>
+          <div class="panel mt"><h3>彙總 (各系列 × 測試點平均)</h3><div class="tblwrap"><table id="testAgg"></table></div></div>
+          <div class="panel mt"><h3>每次執行明細</h3><div class="tblwrap" style="max-height:300px"><table id="testPoints"></table></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================= 任務串 ======================= -->
+    <section class="page" id="page-chain">
+      <h2>任務串</h2>
+      <div class="grid side">
+        <div class="panel">
+          <h3>任務串設定</h3>
+          <div class="form">
+            <label class="field"><span>名稱</span><input type="text" id="chName" value="my_chain"></label>
+            <label class="field"><span>整串重複次數</span><input type="number" id="chLoops" value="1" min="1"></label>
+            <label class="chk full"><input type="checkbox" id="chLive" checked>執行時即時顯示頻譜 (會增加少量 CPU)</label>
+            <label class="chk full"><input type="checkbox" id="chStopErr">任一任務失敗即停止</label>
+            <label class="field full"><span>已儲存的任務串</span>
+              <div class="row"><select id="chSaved" style="flex:1"></select><button class="btn sm" id="chLoad">載入</button><button class="btn sm danger" id="chDel">刪除</button></div></label>
+          </div>
+          <div class="row mt">
+            <button class="btn" id="chAddSweep">＋ Sweep</button><button class="btn" id="chAddIq">＋ IQ</button><button class="btn" id="chAddDelay">＋ 延遲</button>
+          </div>
+          <div class="row mt">
+            <button class="btn" id="chSave">💾 儲存</button>
+            <button class="btn" id="chExport">⇩ 匯出 JSON</button>
+            <label class="btn">⇪ 匯入<input type="file" id="chImport" accept=".json" hidden></label>
+          </div>
+          <div class="row mt"><button class="btn primary" id="chRun">▶ 執行任務串</button><button class="btn danger" id="chStop">■ 停止</button></div>
+          <div class="progress mt"><div id="chProg"></div></div>
+          <div class="hint mt" id="chProgText"></div>
+        </div>
+        <div>
+          <div class="panel"><h3>任務列表</h3><div id="chTasks"></div></div>
+          <div class="panel mt"><h3>整體運作速度 <span class="sp"></span><a class="btn sm" id="chCsv" style="display:none">CSV</a></h3><div class="tiles" id="chTiles"><div class="empty">尚未執行</div></div></div>
+          <div class="panel mt"><h3>時間軸 <span class="hint">(深色 = 總時間，亮色段 = 實際串流時間)</span></h3><div class="gantt" id="chGantt"></div></div>
+          <div class="panel mt"><h3>各任務分析</h3><div class="tblwrap"><table id="chPerTask"></table></div></div>
+          <div class="panel mt"><h3>執行明細</h3><div class="tblwrap" style="max-height:300px"><table id="chRecords"></table></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================= 歷史 ======================= -->
+    <section class="page" id="page-history">
+      <h2>歷史紀錄</h2>
+      <div class="grid side">
+        <div class="panel">
+          <div class="row mb"><select id="hiKind" style="flex:1">
+            <option value="">全部</option><option value="rbw_nofftw,rbw_fftw,bandwidth,custom">效能測試</option>
+            <option value="chain">任務串</option><option value="sweep">Sweep</option><option value="fft_bench">FFT 基準</option><option value="wisdom">Wisdom</option></select>
+            <button class="btn sm" id="hiRefresh">↻</button></div>
+          <div class="tblwrap" style="max-height:70vh"><table id="hiList"></table></div>
+          <div class="row mt"><button class="btn" id="hiCompare">比較勾選的測試</button></div>
+        </div>
+        <div class="panel"><div id="hiView" class="empty">選擇左側紀錄以檢視</div></div>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
