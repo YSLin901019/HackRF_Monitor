@@ -1,5 +1,7 @@
 # HackRF Monitor
 
+![alt text](image.png)
+
 HackRF 的網頁監控系統，著重在 **sweep** 的速度量測與控制。以 `hackrf/host/hackrf-tools/src/hackrf_sweep.c` 為基礎，改寫成可量測各階段耗時的 `hrfmon_sweep`，前端用瀏覽器操作。
 
 ## 啟動
@@ -44,6 +46,35 @@ data/                   wisdom/ results/ iq/ chains/ sweeps/
 | 效能測試 | ① RBW 速度 (無 FFTW：內建 FFT / 不做 FFT)　② RBW 速度 (FFTW：plan 等級 × wisdom)　③ 固定 RBW 的頻寬速度 |
 | 任務串 | 組合 Sweep / IQ / 延遲任務，可設重複與整串迴圈；整體與各別速度、開銷、時間軸；儲存/匯入/匯出 |
 | 歷史紀錄 | 所有結果、CSV/JSON 匯出、多筆測試疊圖比較 |
+
+總攬
+
+![alt text](image-1.png)
+
+即時 sweep
+
+![alt text](image-2.png)
+
+IQ 擷取
+
+![alt text](image.png)
+
+FFTW/Wisdom
+
+![alt text](image-1.png)
+
+效能測試
+
+![alt text](image-2.png)
+
+任務串
+
+![alt text](image-3.png)
+
+歷史紀錄
+
+![alt text](image-4.png)
+
 
 ## 實機量測參考 (Raspberry Pi 5 + HackRF Pro, 2026-12-10)
 
