@@ -127,6 +127,7 @@ const S = {
   jobs: { device: null, cpu: null },
   lastStats: null,
   prevStatsByJob: {},
+  rateWin: {},
   rateHist: [],
   sysHist: [],
   device: null,
@@ -314,8 +315,14 @@ function statsDerived(m) {
     cpu = 100 * ((st.cpu_user_s + st.cpu_sys_s) - (prev.cpu_user_s + prev.cpu_sys_s)) / (st.elapsed - prev.elapsed);
   }
   S.prevStatsByJob[m.job] = st;
+  // 即時速度：以至少 2 秒 (或 3 個 sweep 週期) 的視窗計算，避免 sweep 比統計間隔慢時在 0 與 2x 之間跳動
+  const win = (S.rateWin[m.job] = S.rateWin[m.job] || []);
+  win.push({ e: st.elapsed, s: st.sweeps });
+  const span = Math.max(2, 3 * (st.sweep_ms_last || 0) / 1000);
+  while (win.length > 2 && st.elapsed - win[1].e >= span) win.shift();
+  const inst = win.length > 1 && st.elapsed > win[0].e ? (st.sweeps - win[0].s) / (st.elapsed - win[0].e) : st.rate;
   const fftLoad = st.elapsed > 0 ? 100 * st.fft_total_s / st.elapsed : null;
-  return { ...st, cpu, fftLoad };
+  return { ...st, inst_rate: inst, cpu, fftLoad };
 }
 function speedTiles(el, d, span) {
   el.innerHTML = [
@@ -436,12 +443,12 @@ function buildSweepForm(el, opts = {}) {
     for (const r of c.ranges || []) {
       const a = adjRange(r[0], r[1]);
       if (!a) { w = '頻率範圍錯誤'; break; }
-      if (a[1] > 7250) w = '結束頻率不可超過 7250 MHz';
+      if (+r[1] > 7250) w = '結束頻率不可超過 7250 MHz';
       span += a[1] - a[0];
     }
     if (n && c.ranges) {
       const ar = c.ranges.map((r) => adjRange(r[0], r[1])).filter(Boolean);
-      msg = `FFT N=${n} · 實際 bin ${fmtHz(20e6 / n)} · ${ar.map((a) => `${a[0]}-${a[1]} MHz (${a[2]} 步)`).join(', ')} · 每 sweep ${fmt(span / 20 * n, 0)} bins`;
+      msg = `FFT N=${n} · 實際 bin ${fmtHz(20e6 / n)} · ${ar.map((a) => `${a[0]}-${a[1]} MHz (${a[2]} 步${a[1] !== +c.ranges.find((r) => +r[0] === a[0])[1] ? '，對齊 20 MHz' : ''})`).join(', ')} · 每 sweep ${fmt(span / 20 * n, 0)} bins`;
     }
     if (eng === 'fftw' && n >= 2004 && c.plan !== 'estimate' && !c.wisdom) w += (w ? '；' : '') + `N=${n} 且未指定 wisdom：${c.plan} plan 建立可能需數十秒`;
     if (calc) calc.textContent = msg;
@@ -557,6 +564,9 @@ class Spectrum {
     if (this.paused) return;
     if (!this.cur || fr.n !== this.n || fr.f0 !== this.f0 || fr.f1 !== this.f1) {
       this.n = fr.n; this.f0 = fr.f0; this.f1 = fr.f1;
+      // 對齊 20 MHz 後結束頻率可能略超過 7250 MHz；最後一步調諧仍 ≤ 7250 MHz，該段有資料，照常顯示
+      this.fEnd = fr.f1;
+      this.nv = fr.n;
       this.cur = new Float32Array(fr.n); this.max = new Float32Array(fr.n).fill(-200); this.avg = null;
       this.off = document.createElement('canvas'); this.off.width = fr.n; this.off.height = 240;
       this.offCtx = this.off.getContext('2d');
@@ -568,7 +578,7 @@ class Spectrum {
     for (let i = 0; i < fr.n; i++) {
       const v = fr.data[i];
       if (v > this.max[i]) this.max[i] = v;
-      this.avg[i] = this.avg[i] * 0.85 + v * 0.15;
+      this.avg[i] = Number.isFinite(this.avg[i]) ? this.avg[i] * 0.85 + v * 0.15 : v;
     }
     this.frames++;
     this.idx = fr.idx;
@@ -591,10 +601,10 @@ class Spectrum {
   updateRange(instant) {
     if (!$('#spAuto').checked) { this.lo = +$('#spMin').value; this.hi = +$('#spMax').value; return; }
     if (!this.cur) return;
-    const s = Array.from(this.cur).filter(Number.isFinite).sort((a, b) => a - b);
+    const s = Array.from(this.cur.subarray(0, this.nv)).filter(Number.isFinite).sort((a, b) => a - b);
     if (!s.length) return;
     let top = s[s.length - 1];
-    const scan = (arr) => { for (let i = 0; i < arr.length; i++) if (Number.isFinite(arr[i]) && arr[i] > top) top = arr[i]; };
+    const scan = (arr) => { for (let i = 0; i < this.nv; i++) if (Number.isFinite(arr[i]) && arr[i] > top) top = arr[i]; };
     if ($('#spShowMax').checked) scan(this.max);
     if ($('#spShowAvg').checked && this.avg) scan(this.avg);
     const lo = Math.floor(s[Math.floor(s.length * 0.05)] / 5) * 5 - 10;
@@ -636,7 +646,7 @@ class Spectrum {
       return;
     }
     // x grid
-    const f0 = this.f0 / 1e6, f1 = this.f1 / 1e6, fs = f1 - f0;
+    const f0 = this.f0 / 1e6, f1 = this.fEnd / 1e6, fs = f1 - f0;
     const raw = fs / 8, mag = Math.pow(10, Math.floor(Math.log10(raw)));
     const xstep = [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw) || raw;
     for (let f = Math.ceil(f0 / xstep) * xstep; f <= f1; f += xstep) {
@@ -644,14 +654,16 @@ class Spectrum {
       g.beginPath(); g.moveTo(x, T); g.lineTo(x, T + ph); g.stroke();
       g.fillText(+f.toFixed(3) + '', x - 14 * dpr, H - 6 * dpr);
     }
-    const n = this.n;
+    const n = this.nv;
     const plot = (arr, color, lw) => {
       g.strokeStyle = color; g.lineWidth = lw * dpr; g.beginPath();
+      let pen = false;
       for (let i = 0; i < n; i++) {
+        const v = arr[i];
+        if (!Number.isFinite(v) || v < -190) { pen = false; continue; } // 無資料 → 斷線
         const x = L + pw * (i + 0.5) / n;
-        let y = yOf(arr[i]);
-        if (!Number.isFinite(y)) y = T + ph;
-        if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+        const y = yOf(v);
+        if (!pen) { g.moveTo(x, y); pen = true; } else g.lineTo(x, y);
       }
       g.stroke();
     };
@@ -682,16 +694,17 @@ class Spectrum {
     g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
     if (!this.off) return;
     g.imageSmoothingEnabled = false;
-    g.drawImage(this.off, Lcss * dpr, 0, c.width - (Lcss + Rcss) * dpr, c.height);
+    g.drawImage(this.off, 0, 0, this.nv, this.off.height, Lcss * dpr, 0, c.width - (Lcss + Rcss) * dpr, c.height);
   }
   peaks(k) {
     if (!this.cur) return [];
-    const a = this.cur, n = this.n, out = [];
+    const a = this.cur, n = this.nv, out = [];
     const minSep = Math.max(2, Math.floor(n / 50));
     const idx = Array.from({ length: n }, (_, i) => i).filter((i) => (i === 0 || a[i] >= a[i - 1]) && (i === n - 1 || a[i] >= a[i + 1]));
     idx.sort((x, y) => a[y] - a[x]);
     for (const i of idx) {
-      if (out.every((p) => Math.abs(p.i - i) > minSep)) out.push({ i, v: a[i], f: (this.f0 + (this.f1 - this.f0) * (i + 0.5) / n) / 1e6 });
+      if (!Number.isFinite(a[i])) continue;
+      if (out.every((p) => Math.abs(p.i - i) > minSep)) out.push({ i, v: a[i], f: (this.f0 + (this.fEnd - this.f0) * (i + 0.5) / n) / 1e6 });
       if (out.length >= k) break;
     }
     return out;
@@ -712,8 +725,8 @@ const liveForm = buildSweepForm($('#liveForm'), { defaults: store.get('liveCfg',
 $('#liveStart').onclick = async () => {
   try {
     const c = liveForm.get();
-    spectrum.reset();
     await api('/api/sweep/start', { method: 'POST', body: c });
+    spectrum.reset();
     $('#liveSummary').innerHTML = '<div class="empty">執行中…</div>';
   } catch (e) { toast(e.message, 'err'); }
 };
@@ -1086,7 +1099,7 @@ function testCalc() {
   const spec = buildTestSpec(v);
   let txt = '';
   if (spec.x_param === 'rbw') txt = spec.x_values.map((r) => `${fmtHz(r)}→N=${fftSize(r) || '✗'}`).join(' · ');
-  else txt = spec.x_values.map((s) => { const a = adjRange(spec.start_mhz, spec.start_mhz + s); return a ? `${a[0]}-${a[1]}${a[1] > 7250 ? '✗' : ''}` : '✗'; }).join(' · ') + ` MHz · N=${fftSize(spec.base.rbw)}`;
+  else txt = spec.x_values.map((s) => { const a = adjRange(spec.start_mhz, spec.start_mhz + s); return a ? `${a[0]}-${a[1]}${spec.start_mhz + s > 7250 ? '✗' : ''}` : '✗'; }).join(' · ') + ` MHz · N=${fftSize(spec.base.rbw)}`;
   const total = spec.series.length * spec.x_values.length * spec.repeats;
   const per = spec.base.duration > 0 ? spec.base.duration : null;
   $('#tXCalc').textContent = txt + `  ｜ 共 ${total} 次執行` + (per ? `，約 ${fmtDur(total * (per + 1))} 以上` : '');

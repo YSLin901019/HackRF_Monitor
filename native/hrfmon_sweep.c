@@ -607,7 +607,7 @@ int main(int argc, char** argv)
 			return EXIT_FAILURE;
 		}
 		for (uint64_t k = 0; k < total_bins; k++)
-			sweep_buf[k] = ready_buf[k] = -150.0f;
+			sweep_buf[k] = ready_buf[k] = NAN; /* 尚無資料 (例如 >7250 MHz 的 bin) */
 	} else {
 		max_points = 0;
 	}
